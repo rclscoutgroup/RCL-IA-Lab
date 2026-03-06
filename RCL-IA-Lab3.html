@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RCL Scout Pro - Suite Definitiva</title>
+    
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] },
+                    colors: {
+                        brand: { dark: '#0B1120', panel: '#1E293B', border: '#334155', text: '#F8FAFC' },
+                        accent: { main: '#38BDF8', hover: '#0284C7', alert: '#F59E0B' }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body { background-color: #0B1120; color: #F8FAFC; overflow: hidden; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #0B1120; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #38BDF8; }
+        
+        .fade-enter-active, .fade-leave-active { transition: opacity 0.3s ease; }
+        .fade-enter-from, .fade-leave-to { opacity: 0; }
+        
+        /* Shadow Team Pitch */
+        .soccer-pitch {
+            background: repeating-linear-gradient(0deg, #065f46, #065f46 40px, #047857 40px, #047857 80px);
+            position: relative; border: 2px solid white; border-radius: 8px;
+        }
+        .pitch-lines { position: absolute; border: 2px solid rgba(255,255,255,0.5); }
+        .center-circle { width: 100px; height: 100px; border-radius: 50%; top: 50%; left: 50%; transform: translate(-50%, -50%); }
+        .half-line { width: 100%; height: 2px; background: rgba(255,255,255,0.5); top: 50%; left: 0; border: none; }
+        
+        .chat-bubble-ai { background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.3); }
+        .chat-bubble-user { background: rgba(255, 255, 255, 0.1); }
+    </style>
+</head>
+<body>
+
+<div id="app" class="flex h-screen w-full">
+    
+    <aside class="w-64 bg-brand-panel border-r border-brand-border flex flex-col shrink-0 z-20">
+        <div class="h-24 flex items-center justify-center border-b border-brand-border p-4 bg-white/5">
+            <img src="https://fv5-2.files.fm/thumb_show.php?i=yp9xgph5kn&view&v=1&PHPSESSID=df90acf06c558371c220aa088ad56bd8d4b8233b" alt="Logo" class="max-h-full max-w-full object-contain drop-shadow-lg">
+        </div>
+
+        <nav class="flex-1 overflow-y-auto py-4 space-y-1">
+            <template v-for="menu in menus" :key="menu.id">
+                <button @click="changeView(menu.id)" 
+                    :class="['w-full flex items-center gap-3 px-6 py-3 text-sm font-medium transition-colors border-l-4', 
+                    currentView === menu.id ? 'bg-white/5 border-accent-main text-accent-main' : 'border-transparent text-slate-400 hover:text-white hover:bg-white/5']">
+                    <i :class="menu.icon + ' w-5 text-center'"></i> {{ menu.label }}
+                </button>
+            </template>
+        </nav>
+
+        <div class="p-4 border-t border-brand-border text-xs text-slate-500">
+            <div class="flex items-center gap-2 mb-2">
+                <div :class="['w-2 h-2 rounded-full', dataLoaded ? 'bg-green-500 animate-pulse' : 'bg-red-500']"></div>
+                <span>{{ dataLoaded ? players.length + ' Jugadores' : 'Sin Datos' }}</span>
+            </div>
+            RCL Scout Pro v1.0
+        </div>
+    </aside>
+
+    <main class="flex-1 flex flex-col relative bg-brand-dark overflow-hidden">
+        
+        <header class="h-16 border-b border-brand-border bg-brand-panel flex items-center justify-between px-8 shrink-0">
+            <h2 class="text-xl font-bold text-white">{{ currentTitle }}</h2>
+            <div class="flex items-center gap-4">
+                <button v-if="currentView !== 'import'" @click="changeView('import')" class="text-xs bg-brand-border px-3 py-1.5 rounded hover:bg-slate-600 transition">
+                    <i class="fas fa-file-csv mr-1"></i> Cargar Datos
+                </button>
+            </div>
+        </header>
+
+        <div class="flex-1 overflow-y-auto p-6 scroll-smooth" id="capture-area">
+            
+            <div v-if="currentView === 'import'" class="max-w-2xl mx-auto mt-10">
+                <div class="bg-brand-panel p-8 rounded-xl border border-brand-border text-center shadow-xl">
+                    <i class="fas fa-database text-5xl text-accent-main mb-4"></i>
+                    <h3 class="text-2xl font-bold mb-2">Importar Base de Datos</h3>
+                    <p class="text-slate-400 text-sm mb-6">Sube un archivo CSV con las métricas de los jugadores. La app detectará automáticamente las columnas numéricas y de texto.</p>
+                    
+                    <label class="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-slate-500 rounded-lg cursor-pointer hover:border-accent-main hover:bg-white/5 transition">
+                        <div class="flex flex-col items-center justify-center pt-5 pb-6">
+                            <i class="fas fa-cloud-upload-alt text-2xl text-slate-400 mb-2"></i>
+                            <p class="text-sm text-slate-400"><span class="font-bold">Haz clic</span> o arrastra tu archivo .CSV</p>
+                        </div>
+                        <input type="file" class="hidden" accept=".csv" @change="handleFileUpload" />
+                    </label>
+
+                    <div v-if="loading" class="mt-4 text-accent-main animate-pulse">Procesando datos...</div>
+                </div>
+            </div>
+
+            <div v-else-if="currentView === 'database'" class="space-y-6">
+                <div class="flex gap-4 mb-4">
+                    <div class="relative flex-1 max-w-md">
+                        <i class="fas fa-search absolute left-3 top-3 text-slate-400"></i>
+                        <input v-model="searchQuery" type="text" placeholder="Buscar por nombre, club o posición..." class="w-full bg-brand-panel border border-brand-border rounded-lg pl-10 pr-4 py-2 text-sm focus:outline-none focus:border-accent-main">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                    <div v-for="player in filteredPlayers.slice(0, 50)" :key="player.id" @click="openProfile(player)" class="bg-brand-panel border border-brand-border rounded-xl p-4 cursor-pointer hover:border-accent-main transition-colors relative group">
+                        <button @click.stop="toggleShortlist(player)" class="absolute top-3 right-3 z-10 text-lg">
+                            <i :class="['fas fa-star', isShortlisted(player) ? 'text-accent-alert' : 'text-slate-600 hover:text-accent-alert']"></i>
+                        </button>
+                        <div class="flex items-center gap-4 mb-3">
+                            <div class="w-14 h-14 bg-slate-800 rounded-full border-2 border-slate-600 overflow-hidden flex items-center justify-center text-xl font-bold text-slate-500">
+                                <img v-if="getImageUrl(player)" :src="getImageUrl(player)" class="w-full h-full object-cover" @error="e => e.target.style.display='none'">
+                                <span v-else>{{ player[nameCol]?.charAt(0) || '?' }}</span>
+                            </div>
+                            <div>
+                                <h4 class="font-bold text-white truncate w-32">{{ player[nameCol] }}</h4>
+                                <div class="text-xs text-accent-main">{{ player[teamCol] }}</div>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-3 gap-2 border-t border-brand-border pt-3">
+                            <div class="text-center">
+                                <div class="text-[10px] text-slate-400 uppercase">Edad</div>
+                                <div class="font-bold">{{ getPlayerStat(player, 'edad') }}</div>
+                            </div>
+                            <div class="text-center border-l border-brand-border">
+                                <div class="text-[10px] text-slate-400 uppercase">Min</div>
+                                <div class="font-bold">{{ getPlayerStat(player, 'min') }}</div>
+                            </div>
+                            <div class="text-center border-l border-brand-border">
+                                <div class="text-[10px] text-slate-400 uppercase">Pos</div>
+                                <div class="font-bold">{{ player[posCol] || '-' }}</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div v-else-if="currentView === 'profile'" class="max-w-5xl mx-auto space-y-6">
+                <button @click="currentView = 'database'" class="text-slate-400 hover:text-white flex items-center gap-2"><i class="fas fa-arrow-left"></i> Volver</button>
+                
+                <div id="capture-profile" class="bg-brand-panel border border-brand-border rounded-xl p-6 relative">
+                    <button @click="addToReport('capture-profile', 'Perfil: ' + selectedPlayer[nameCol])" class="absolute top-4 right-4 bg-brand-dark px-3 py-1 rounded text-xs text-accent-main border border-brand-border hover:bg-white/5"><i class="fas fa-camera mr-1"></i> a PDF</button>
+                    
+                    <div class="flex items-center gap-6 border-b border-brand-border pb-6 mb-6">
+                        <div class="w-24 h-24 bg-slate-800 rounded-full border-4 border-slate-600 flex items-center justify-center text-3xl font-bold">
+                            <img v-if="getImageUrl(selectedPlayer)" :src="getImageUrl(selectedPlayer)" class="w-full h-full object-cover rounded-full" @error="e => e.target.style.display='none'">
+                            <span v-else>{{ selectedPlayer[nameCol]?.charAt(0) }}</span>
+                        </div>
+                        <div>
+                            <h2 class="text-3xl font-bold text-white">{{ selectedPlayer[nameCol] }}</h2>
+                            <p class="text-accent-main text-lg">{{ selectedPlayer[teamCol] }} | {{ selectedPlayer[posCol] }}</p>
+                            <button @click="toggleShortlist(selectedPlayer)" class="mt-2 text-sm bg-white/10 px-3 py-1 rounded hover:bg-white/20">
+                                <i :class="['fas fa-star mr-1', isShortlisted(selectedPlayer) ? 'text-accent-alert' : 'text-slate-400']"></i> {{ isShortlisted(selectedPlayer) ? 'En Agenda' : 'Guardar en Agenda' }}
+                            </button>
+                        </div>
+                    </div>
+
+                    <h3 class="font-bold text-slate-300 mb-4 uppercase text-sm tracking-wider">Métricas Principales</h3>
+                    <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
+                        <div v-for="col in numericCols" :key="col" class="bg-brand-dark p-3 rounded-lg border border-brand-border text-center">
+                            <div class="text-2xl font-bold text-white">{{ selectedPlayer[col] }}</div>
+                            <div class="text-[10px] text-slate-400 uppercase truncate" :title="col">{{ col }}</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div v-else-if="currentView === 'compare'" class="flex flex-col h-full space-y-6">
+                <div class="flex flex-wrap gap-4 items-end bg-brand-panel p-4 rounded-xl border border-brand-border">
+                    <div class="flex-1 relative">
+                        <label class="text-xs text-slate-400 block mb-1">Añadir Jugador</label>
+                        <input v-model="compareSearch" type="text" placeholder="Buscar..." class="w-full bg-brand-dark border border-brand-border rounded px-3 py-2 text-sm text-white focus:outline-none focus:border-accent-main">
+                        <div v-if="compareSearch && compareSuggestions.length" class="absolute z-50 w-full mt-1 bg-brand-panel border border-brand-border rounded shadow-xl max-h-40 overflow-y-auto">
+                            <div v-for="p in compareSuggestions" @click="addCompare(p)" class="px-3 py-2 hover:bg-accent-main hover:text-black cursor-pointer text-sm truncate">
+                                {{ p[nameCol] }} ({{ p[teamCol] }})
+                            </div>
+                        </div>
+                    </div>
+                    <div class="flex-1">
+                        <label class="text-xs text-slate-400 block mb-1">Métricas (Max 6)</label>
+                        <select v-model="metricToAdd" @change="addMetricToCompare" class="w-full bg-brand-dark border border-brand-border rounded px-3 py-2 text-sm text-white focus:outline-none">
+                            <option value="">Añadir métrica...</option>
+                            <option v-for="col in numericCols" :value="col">{{ col }}</option>
+                        </select>
+                    </div>
+                    <button @click="clearCompare" class="bg-red-900/50 text-red-200 px-4 py-2 rounded text-sm hover:bg-red-800">Limpiar Todo</button>
+                </div>
+
+                <div class="flex gap-2 flex-wrap mb-2">
+                    <span v-for="(p, i) in compareList" class="px-3 py-1 rounded-full text-xs font-bold bg-white/10 border" :style="{borderColor: chartColors[i]}">
+                        {{ p[nameCol] }} <button @click="removeCompare(i)" class="ml-2 hover:text-red-400"><i class="fas fa-times"></i></button>
+                    </span>
+                    <span class="text-slate-500 mx-2">|</span>
+                    <span v-for="(m, i) in compareMetrics" class="px-3 py-1 rounded text-xs bg-slate-800 text-slate-300">
+                        {{ m }} <button @click="removeMetricCompare(i)" class="ml-2 hover:text-red-400"><i class="fas fa-times"></i></button>
+                    </span>
+                </div>
+
+                <div class="flex-1 grid grid-cols-1 md:grid-cols-2 gap-6 min-h-[400px]">
+                    <div id="capture-radar" class="bg-brand-panel border border-brand-border rounded-xl p-4 relative flex flex-col items-center">
+                        <h4 class="text-sm font-bold text-slate-400 mb-2 w-full text-center">Percentiles (Radar)</h4>
+                        <button @click="addToReport('capture-radar', 'Comparador: Radar Percentiles')" class="absolute top-2 right-2 text-xs text-accent-main hover:text-white"><i class="fas fa-camera"></i></button>
+                        <div class="w-full flex-1 relative"><canvas id="radarChart"></canvas></div>
+                    </div>
+                    <div id="capture-bar" class="bg-brand-panel border border-brand-border rounded-xl p-4 relative flex flex-col items-center">
+                        <h4 class="text-sm font-bold text-slate-400 mb-2 w-full text-center">Valores Absolutos (Barras)</h4>
+                        <button @click="addToReport('capture-bar', 'Comparador: Valores Absolutos')" class="absolute top-2 right-2 text-xs text-accent-main hover:text-white"><i class="fas fa-camera"></i></button>
+                        <div class="w-full flex-1 relative"><canvas id="barChart"></canvas></div>
+                    </div>
+                </div>
+            </div>
+
+            <div v-else-if="currentView === 'scatter'" class="flex flex-col h-full space-y-4">
+                <div class="bg-brand-panel p-4 rounded-xl border border-brand-border flex flex-wrap gap-4 items-end">
+                    <div class="flex-1 min-w-[150px]">
+                        <label class="text-[10px] uppercase text-slate-400 block mb-1">Eje X</label>
+                        <select v-model="scatter.x" @change="renderScatter" class="w-full bg-brand-dark border border-brand-border rounded p-2 text-sm text-white"><option v-for="c in numericCols" :value="c">{{ c }}</option></select>
+                    </div>
+                    <div class="flex-1 min-w-[150px]">
+                        <label class="text-[10px] uppercase text-slate-400 block mb-1">Eje Y</label>
+                        <select v-model="scatter.y" @change="renderScatter" class="w-full bg-brand-dark border border-brand-border rounded p-2 text-sm text-white"><option v-for="c in numericCols" :value="c">{{ c }}</option></select>
+                    </div>
+                    <div class="flex-1 min-w-[150px]">
+                        <label class="text-[10px] uppercase text-slate-400 block mb-1">Tamaño (Burbuja)</label>
+                        <select v-model="scatter.size" @change="renderScatter" class="w-full bg-brand-dark border border-brand-border rounded p-2 text-sm text-white"><option v-for="c in numericCols" :value="c">{{ c }}</option></select>
+                    </div>
+                    <div class="w-40">
+                        <label class="text-[10px] uppercase text-slate-400 block mb-1">Filtro Posición</label>
+                        <select v-model="scatter.pos" @change="renderScatter" class="w-full bg-brand-dark border border-brand-border rounded p-2 text-sm text-white">
+                            <option value="">Todas</option>
+                            <option v-for="p in uniquePositions" :value="p">{{ p }}</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div id="capture-scatter" class="flex-1 bg-brand-panel border border-brand-border rounded-xl p-4 relative min-h-[500px]">
+                    <button @click="addToReport('capture-scatter', 'Gráfico de Dispersión (Scatter)')" class="absolute top-4 right-4 bg-brand-dark px-2 py-1 rounded text-xs text-accent-main border border-brand-border z-10 hover:bg-white/10"><i class="fas fa-camera"></i> a PDF</button>
+                    <canvas id="scatterChartCanvas"></canvas>
+                </div>
+            </div>
+
+            <div v-else-if="currentView === 'shadowteam'" class="h-full flex flex-col items-center">
+                <div class="w-full flex justify-between items-center mb-4">
+                    <p class="text-slate-400 text-sm">Haz clic en un círculo para asignar un jugador de tu agenda o base de datos.</p>
+                    <button @click="addToReport('pitch-container', 'Shadow Team')" class="bg-accent-main text-brand-dark px-4 py-2 rounded text-sm font-bold"><i class="fas fa-camera mr-2"></i> Añadir a PDF</button>
+                </div>
+
+                <div id="pitch-container" class="soccer-pitch w-full max-w-2xl h-[600px] shadow-2xl shrink-0">
+                    <div class="pitch-lines center-circle"></div>
+                    <div class="pitch-lines half-line"></div>
+                    <div class="pitch-lines absolute border-t-0 w-[50%] h-[15%] top-0 left-[25%]"></div>
+                    <div class="pitch-lines absolute border-b-0 w-[50%] h-[15%] bottom-0 left-[25%]"></div>
+
+                    <div v-for="(node, index) in shadowNodes" :key="index" @click="openShadowSelector(index)"
+                         class="absolute transform -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer hover:scale-110 transition-transform"
+                         :style="{ top: node.top, left: node.left, zIndex: 10 }">
+                        
+                        <div v-if="!node.player" class="w-12 h-12 rounded-full border-2 border-dashed border-white/60 bg-black/30 flex items-center justify-center text-white/50 hover:bg-black/50 hover:text-white">
+                            <i class="fas fa-plus"></i>
+                        </div>
+                        <div v-else class="w-14 h-14 rounded-full border-2 border-white bg-slate-800 flex items-center justify-center overflow-hidden shadow-lg">
+                            <img v-if="getImageUrl(node.player)" :src="getImageUrl(node.player)" class="w-full h-full object-cover">
+                            <span v-else class="text-lg font-bold">{{ node.player[nameCol]?.charAt(0) }}</span>
+                        </div>
+                        
+                        <div class="mt-1 bg-black/70 px-2 py-0.5 rounded text-[10px] font-bold text-center border border-white/20 whitespace-nowrap">
+                            <span v-if="node.player" class="text-accent-main block max-w-[80px] truncate">{{ node.player[nameCol] }}</span>
+                            <span class="text-white opacity-80">{{ node.label }}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div v-if="showShadowModal" class="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
+                    <div class="bg-brand-panel w-full max-w-md rounded-xl border border-brand-border flex flex-col max-h-[80vh]">
+                        <div class="p-4 border-b border-brand-border flex justify-between items-center bg-black/20">
+                            <h3 class="font-bold">Seleccionar Jugador</h3>
+                            <button @click="showShadowModal = false" class="text-slate-400 hover:text-red-400"><i class="fas fa-times"></i></button>
+                        </div>
+                        <div class="p-4">
+                            <input v-model="shadowSearch" type="text" placeholder="Buscar..." class="w-full bg-brand-dark border border-brand-border rounded px-3 py-2 text-sm text-white focus:outline-none mb-2">
+                            <div class="flex gap-2">
+                                <button @click="shadowSource = 'all'" :class="['text-xs px-2 py-1 rounded', shadowSource === 'all' ? 'bg-accent-main text-black' : 'bg-white/10']">Todos</button>
+                                <button @click="shadowSource = 'agenda'" :class="['text-xs px-2 py-1 rounded', shadowSource === 'agenda' ? 'bg-accent-alert text-black' : 'bg-white/10']"><i class="fas fa-star"></i> Agenda</button>
+                            </div>
+                        </div>
+                        <div class="flex-1 overflow-y-auto p-2">
+                            <div v-for="p in filteredShadowList" @click="assignShadowPlayer(p)" class="flex items-center gap-3 p-2 hover:bg-white/5 cursor-pointer rounded border-b border-white/5">
+                                <div class="font-bold text-sm truncate flex-1">{{ p[nameCol] }}</div>
+                                <div class="text-xs text-slate-400 w-20 truncate text-right">{{ p[posCol] }}</div>
+                            </div>
+                        </div>
+                        <div class="p-4 bg-black/20 text-center border-t border-brand-border">
+                            <button @click="assignShadowPlayer(null)" class="text-sm text-red-400 hover:underline">Dejar vacío</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div v-else-if="currentView === 'datalab'" class="flex flex-col h-full space-y-4">
+                <div class="bg-brand-panel p-4 rounded-xl border border-brand-border">
+                    <div class="flex justify-between items-center mb-4">
+                        <h3 class="font-bold text-accent-main"><i class="fas fa-filter mr-2"></i>Filtros Condicionales</h3>
+                        <button @click="filters = []" class="text-xs text-red-400 hover:text-white">Limpiar Todo</button>
+                    </div>
+                    <div class="space-y-2 mb-4">
+                        <div v-for="(f, idx) in filters" :key="idx" class="flex flex-wrap gap-2 items-center bg-brand-dark p-2 rounded border border-brand-border">
+                            <select v-model="f.col" class="bg-brand-panel border border-brand-border rounded p-1 text-sm text-white"><option v-for="c in numericCols" :value="c">{{ c }}</option></select>
+                            <select v-model="f.op" class="bg-brand-panel border border-brand-border rounded p-1 text-sm text-white w-16"><option value=">">></option><option value="<"><</option><option value="=">=</option></select>
+                            <input v-model="f.val" type="number" class="bg-brand-panel border border-brand-border rounded p-1 text-sm text-white w-24">
+                            <button @click="filters.splice(idx, 1)" class="text-red-400 ml-auto px-2"><i class="fas fa-trash"></i></button>
+                        </div>
+                    </div>
+                    <button @click="filters.push({col: numericCols[0], op: '>', val: 0})" class="bg-white/10 px-3 py-1 rounded text-sm hover:bg-white/20"><i class="fas fa-plus mr-1"></i> Añadir Regla</button>
+                </div>
+
+                <div class="flex-1 bg-brand-panel rounded-xl border border-brand-border overflow-hidden flex flex-col">
+                    <div class="p-3 bg-black/20 border-b border-brand-border text-sm text-slate-400">{{ labFilteredPlayers.length }} resultados encontrados</div>
+                    <div class="overflow-auto flex-1 p-0">
+                        <table class="w-full text-left text-sm whitespace-nowrap">
+                            <thead class="bg-brand-dark text-slate-400 sticky top-0 z-10 text-xs uppercase">
+                                <tr>
+                                    <th class="p-3">Jugador</th>
+                                    <th class="p-3">Equipo</th>
+                                    <th v-for="col in (filters.length ? filters.map(f=>f.col) : numericCols.slice(0,5))" class="p-3 text-center">{{ col }}</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-brand-border">
+                                <tr v-for="p in labFilteredPlayers.slice(0, 100)" class="hover:bg-white/5 transition">
+                                    <td class="p-3 font-bold text-white">{{ p[nameCol] }}</td>
+                                    <td class="p-3 text-slate-400">{{ p[teamCol] }}</td>
+                                    <td v-for="col in (filters.length ? filters.map(f=>f.col) : numericCols.slice(0,5))" class="p-3 text-center text-accent-main">{{ p[col] }}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div v-else-if="currentView === 'agenda'" class="space-y-6">
+                <div class="flex justify-between items-center bg-brand-panel p-4 rounded-xl border border-brand-border">
+                    <div>
+                        <h3 class="font-bold text-lg"><i class="fas fa-star text-accent-alert mr-2"></i> Mi Agenda</h3>
+                        <p class="text-sm text-slate-400">{{ shortlist.length }} jugadores guardados</p>
+                    </div>
+                    <button v-if="shortlist.length" @click="exportAgenda" class="bg-green-600 hover:bg-green-500 text-white px-4 py-2 rounded font-bold shadow-lg transition"><i class="fas fa-file-excel mr-2"></i> Exportar a Excel</button>
+                </div>
+
+                <div v-if="shortlist.length === 0" class="text-center p-10 border-2 border-dashed border-brand-border rounded-xl">
+                    <i class="far fa-star text-4xl text-slate-600 mb-2"></i>
+                    <p class="text-slate-400">No tienes jugadores en tu agenda todavía.</p>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                    <div v-for="player in shortlist" :key="player.id" @click="openProfile(player)" class="bg-brand-panel border border-brand-border rounded-xl p-4 cursor-pointer hover:border-accent-alert transition-colors relative">
+                        <button @click.stop="toggleShortlist(player)" class="absolute top-3 right-3 z-10 text-lg text-accent-alert hover:scale-110 transition">
+                            <i class="fas fa-star"></i>
+                        </button>
+                        <div class="flex items-center gap-4">
+                            <div class="w-12 h-12 bg-slate-800 rounded-full flex items-center justify-center font-bold">
+                                <img v-if="getImageUrl(player)" :src="getImageUrl(player)" class="w-full h-full object-cover rounded-full" @error="e => e.target.style.display='none'">
+                                <span v-else>{{ player[nameCol]?.charAt(0) }}</span>
+                            </div>
+                            <div>
+                                <h4 class="font-bold text-white truncate w-32">{{ player[nameCol] }}</h4>
+                                <div class="text-xs text-slate-400">{{ player[teamCol] }} | {{ player[posCol] }}</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div v-else-if="currentView === 'reports'" class="flex flex-col h-full space-y-4">
+                <div class="flex justify-between items-center bg-brand-panel p-4 rounded-xl border border-brand-border shrink-0">
+                    <div>
+                        <h3 class="font-bold text-lg"><i class="fas fa-file-pdf text-red-400 mr-2"></i> Creador de Informes</h3>
+                        <p class="text-xs text-slate-400">Las gráficas y paneles que añadas aparecerán aquí.</p>
+                    </div>
+                    <div class="flex gap-2">
+                        <button @click="reportItems = []" class="bg-brand-dark border border-brand-border text-slate-300 px-4 py-2 rounded text-sm hover:text-red-400">Limpiar</button>
+                        <button @click="generatePDF" class="bg-accent-main hover:bg-accent-hover text-brand-dark font-bold px-6 py-2 rounded shadow-lg transition"><i class="fas fa-download mr-2"></i> Generar PDF</button>
+                    </div>
+                </div>
+
+                <div class="flex-1 bg-slate-200 overflow-y-auto p-8 rounded-xl relative shadow-inner">
+                    <div id="pdf-document" class="bg-white mx-auto w-full max-w-[210mm] min-h-[297mm] text-black p-[15mm] shadow-2xl relative box-border font-sans">
+                        <div class="flex justify-between items-end border-b-4 border-slate-900 pb-4 mb-8">
+                            <div>
+                                <h1 class="text-3xl font-black uppercase tracking-tight text-slate-900" contenteditable="true">INFORME TÉCNICO SCOUTING</h1>
+                                <p class="text-slate-500 font-bold" contenteditable="true">Proyecto Deportivo 24/25</p>
+                            </div>
+                            <img src="https://fv5-2.files.fm/thumb_show.php?i=yp9xgph5kn&view&v=1&PHPSESSID=df90acf06c558371c220aa088ad56bd8d4b8233b" alt="Logo" class="h-16 object-contain">
+                        </div>
+
+                        <div class="mb-8 border border-dashed border-slate-300 p-4 rounded bg-slate-50 hover:bg-slate-100 transition" contenteditable="true">
+                            <h3 class="font-bold text-lg mb-2">Resumen Ejecutivo</h3>
+                            <p class="text-sm text-slate-600">Haz clic aquí para escribir tus conclusiones cualitativas, metodología aplicada o anotaciones sobre los jugadores destacados en este informe...</p>
+                        </div>
+
+                        <div v-if="reportItems.length === 0" class="text-center py-20 opacity-30 pointer-events-none">
+                            <i class="fas fa-camera text-4xl mb-4"></i>
+                            <p>No has añadido ninguna captura al informe aún.</p>
+                        </div>
+                        
+                        <div v-for="(item, idx) in reportItems" :key="idx" class="mb-10 page-break-inside-avoid relative group">
+                            <button @click="reportItems.splice(idx, 1)" class="absolute -top-3 -right-3 bg-red-500 text-white rounded-full w-6 h-6 flex items-center justify-center opacity-0 group-hover:opacity-100 transition shadow z-10"><i class="fas fa-times text-xs"></i></button>
+                            <h4 class="font-bold text-slate-800 border-l-4 border-accent-hover pl-2 mb-3">{{ item.title }}</h4>
+                            <img :src="item.img" class="w-full border border-slate-200 shadow-sm rounded">
+                        </div>
+                        
+                        <div class="absolute bottom-[10mm] left-[15mm] right-[15mm] border-t border-slate-300 pt-2 text-xs text-slate-400 flex justify-between font-mono">
+                            <span>RCL Scout Pro - Documento Confidencial</span>
+                            <span>{{ new Date().toLocaleDateString() }}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div v-else-if="currentView === 'ialab'" class="flex flex-col h-full max-w-3xl mx-auto border border-brand-border rounded-xl bg-brand-panel overflow-hidden shadow-2xl">
+                <div class="bg-gradient-to-r from-accent-hover to-accent-main p-4 text-brand-dark flex flex-col gap-2">
+                    <div class="flex items-center gap-4">
+                        <div class="w-12 h-12 bg-white rounded-full flex items-center justify-center text-2xl shadow">🤖</div>
+                        <div>
+                            <h3 class="font-bold text-lg">IA Scout Assistant</h3>
+                            <p class="text-xs opacity-80">Asistente conversacional basado en tus datos CSV</p>
+                        </div>
+                    </div>
+                    <div class="mt-2 flex flex-wrap items-center gap-3 bg-white/20 p-2 rounded text-sm">
+                        <label class="font-bold">Motor IA:</label>
+                        <select v-model="iaMode" class="bg-brand-dark border-none rounded px-2 py-1 text-white focus:outline-none focus:ring-2 focus:ring-brand-dark">
+                            <option value="local">Simulador Local (Básico)</option>
+                            <option value="gemini">Gemini API (Avanzado)</option>
+                        </select>
+                        <input v-if="iaMode === 'gemini'" v-model="geminiApiKey" type="password" placeholder="Pega tu API Key de Google aquí..." class="flex-1 min-w-[200px] bg-brand-dark border-none rounded px-3 py-1 text-white focus:outline-none focus:ring-2 focus:ring-brand-dark">
+                    </div>
+                </div>
+                
+                <div class="flex-1 overflow-y-auto p-4 space-y-4" id="chat-container">
+                    <div class="flex gap-3">
+                        <div class="w-8 h-8 rounded-full bg-accent-main flex items-center justify-center text-brand-dark shrink-0"><i class="fas fa-robot"></i></div>
+                        <div class="chat-bubble-ai p-3 rounded-2xl rounded-tl-none text-sm max-w-[80%]">
+                            ¡Hola! Soy tu asistente de Scouting.<br><br>
+                            Si usas el <strong>Simulador Local</strong>, puedo buscar y ordenar datos con comandos simples como <em>"mejor edad"</em> o <em>"buscar messi"</em>.<br><br>
+                            Si seleccionas <strong>Gemini API</strong> y pones tu API Key gratuita, actuaré como un ojeador profesional real analizando toda la base de datos que has subido.
+                        </div>
+                    </div>
+                    
+                    <div v-for="(msg, i) in chatHistory" :key="i" :class="['flex gap-3', msg.isUser ? 'flex-row-reverse' : '']">
+                        <div v-if="!msg.isUser" class="w-8 h-8 rounded-full bg-accent-main flex items-center justify-center text-brand-dark shrink-0"><i class="fas fa-robot"></i></div>
+                        <div :class="['p-3 rounded-2xl text-sm max-w-[80%] break-words', msg.isUser ? 'chat-bubble-user rounded-tr-none text-right' : 'chat-bubble-ai rounded-tl-none']" v-html="msg.text"></div>
+                    </div>
+                    
+                    <div v-if="isTyping" class="flex gap-3">
+                        <div class="w-8 h-8 rounded-full bg-accent-main flex items-center justify-center text-brand-dark shrink-0"><i class="fas fa-robot"></i></div>
+                        <div class="chat-bubble-ai p-3 rounded-2xl rounded-tl-none text-sm max-w-[80%] flex items-center gap-1">
+                            <span class="w-2 h-2 bg-accent-main rounded-full animate-bounce"></span>
+                            <span class="w-2 h-2 bg-accent-main rounded-full animate-bounce" style="animation-delay: 0.2s"></span>
+                            <span class="w-2 h-2 bg-accent-main rounded-full animate-bounce" style="animation-delay: 0.4s"></span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="p-3 border-t border-brand-border bg-brand-dark">
+                    <form @submit.prevent="sendToIA" class="relative">
+                        <input v-model="iaInput" type="text" placeholder="Escribe un comando..." class="w-full bg-brand-panel border border-brand-border rounded-full pl-4 pr-12 py-3 text-sm focus:outline-none focus:border-accent-main text-white" :disabled="isTyping">
+                        <button type="submit" class="absolute right-2 top-2 w-8 h-8 bg-accent-main rounded-full text-brand-dark hover:bg-white transition flex items-center justify-center" :disabled="isTyping">
+                            <i class="fas fa-paper-plane"></i>
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+        </div>
+    </main>
+</div>
+
+<script>
+    const { createApp } = Vue;
+
+    createApp({
+        data() {
+            return {
+                currentView: 'import',
+                loading: false,
+                dataLoaded: false,
+                players: [],
+                numericCols: [],
+                stringCols: [],
+                nameCol: '', teamCol: '', posCol: '',
+                
+                // Buscadores
+                searchQuery: '',
+                
+                // Perfil & Agenda
+                selectedPlayer: null,
+                shortlist: JSON.parse(localStorage.getItem('rcl_agenda') || '[]'),
+                
+                // Comparador
+                compareSearch: '',
+                compareList: [],
+                compareMetrics: [],
+                metricToAdd: '',
+                chartColors: ['#38BDF8', '#F59E0B', '#10B981'],
+                radarInstance: null, barInstance: null,
+                
+                // Scatter
+                scatterInstance: null,
+                scatter: { x: '', y: '', size: '', pos: '' },
+                
+                // Shadow Team
+                shadowNodes: [
+                    { top: '85%', left: '50%', label: 'POR', player: null },
+                    { top: '65%', left: '15%', label: 'LI', player: null },
+                    { top: '70%', left: '35%', label: 'DFC', player: null },
+                    { top: '70%', left: '65%', label: 'DFC', player: null },
+                    { top: '65%', left: '85%', label: 'LD', player: null },
+                    { top: '50%', left: '50%', label: 'MCD', player: null },
+                    { top: '40%', left: '30%', label: 'MC', player: null },
+                    { top: '40%', left: '70%', label: 'MC', player: null },
+                    { top: '20%', left: '20%', label: 'EI', player: null },
+                    { top: '15%', left: '50%', label: 'DC', player: null },
+                    { top: '20%', left: '80%', label: 'ED', player: null },
+                ],
+                showShadowModal: false, activeShadowIndex: null, shadowSearch: '', shadowSource: 'all',
+
+                // Data Lab
+                filters: [],
+                
+                // PDF Reports
+                reportItems: [],
+
+                // IA Lab
+                iaMode: 'local',
+                geminiApiKey: localStorage.getItem('rcl_gemini_key') || '',
+                iaInput: '',
+                chatHistory: [],
+                isTyping: false,
+                
+                // Menú UI
+                menus: [
+                    { id: 'database', label: 'Base de Datos', icon: 'fas fa-users' },
+                    { id: 'compare', label: 'Comparador Pro', icon: 'fas fa-balance-scale' },
+                    { id: 'scatter', label: 'Scatter 4D', icon: 'fas fa-braille' },
+                    { id: 'datalab', label: 'Data Lab (Filtros)', icon: 'fas fa-filter' },
+                    { id: 'shadowteam', label: 'Shadow Team', icon: 'fas fa-chess-board' },
+                    { id: 'agenda', label: 'Mi Agenda', icon: 'fas fa-star' },
+                    { id: 'reports', label: 'Informes PDF', icon: 'fas fa-file-pdf' },
+                    { id: 'ialab', label: 'IA Scout Lab', icon: 'fas fa-robot' },
+                ]
+            }
+        },
+        computed: {
+            currentTitle() { return this.menus.find(m => m.id === this.currentView)?.label || 'Configuración Inicial'; },
+            filteredPlayers() {
+                let q = this.searchQuery.toLowerCase();
+                if(!q) return this.players;
+                return this.players.filter(p => 
+                    (p[this.nameCol] && String(p[this.nameCol]).toLowerCase().includes(q)) ||
+                    (p[this.teamCol] && String(p[this.teamCol]).toLowerCase().includes(q)) ||
+                    (p[this.posCol] && String(p[this.posCol]).toLowerCase().includes(q))
+                );
+            },
+            uniquePositions() {
+                if(!this.posCol) return [];
+                return [...new Set(this.players.map(p => p[this.posCol]).filter(Boolean))].sort();
+            },
+            compareSuggestions() {
+                if(!this.compareSearch) return [];
+                const q = this.compareSearch.toLowerCase();
+                return this.players.filter(p => String(p[this.nameCol]).toLowerCase().includes(q)).slice(0,5);
+            },
+            filteredShadowList() {
+                let list = this.shadowSource === 'agenda' ? this.shortlist : this.players;
+                let q = this.shadowSearch.toLowerCase();
+                if(q) list = list.filter(p => String(p[this.nameCol]).toLowerCase().includes(q) || String(p[this.posCol]).toLowerCase().includes(q));
+                return list.slice(0, 50);
+            },
+            labFilteredPlayers() {
+                if(!this.filters.length) return this.players;
+                return this.players.filter(p => {
+                    return this.filters.every(f => {
+                        let val = parseFloat(p[f.col]) || 0;
+                        let target = parseFloat(f.val) || 0;
+                        if(f.op === '>') return val > target;
+                        if(f.op === '<') return val < target;
+                        if(f.op === '=') return val == target;
+                        return true;
+                    });
+                });
+            }
+        },
+        watch: {
+            shortlist: { deep: true, handler(v) { localStorage.setItem('rcl_agenda', JSON.stringify(v)); } },
+            geminiApiKey(val) { localStorage.setItem('rcl_gemini_key', val); },
+            currentView(val) {
+                if(val === 'compare') this.$nextTick(() => this.renderCompareCharts());
+                if(val === 'scatter') this.$nextTick(() => this.renderScatter());
+                if(val === 'ialab') this.$nextTick(() => this.scrollToBottomChat());
+            }
+        },
+        methods: {
+            changeView(view) {
+                if(!this.dataLoaded && view !== 'import') return alert("Por favor, sube un archivo CSV primero.");
+                this.currentView = view;
+            },
+            // --- CORE / IMPORT ---
+            handleFileUpload(event) {
+                const file = event.target.files[0];
+                if (!file) return;
+                this.loading = true;
+                
+                Papa.parse(file, {
+                    header: true, dynamicTyping: true, skipEmptyLines: true,
+                    complete: (res) => {
+                        this.players = res.data;
+                        this.analyzeData();
+                        this.loading = false;
+                        this.dataLoaded = true;
+                        this.changeView('database');
+                    }
+                });
+            },
+            analyzeData() {
+                if(!this.players.length) return;
+                const sample = this.players[0];
+                const headers = Object.keys(sample);
+                
+                this.numericCols = headers.filter(h => typeof sample[h] === 'number');
+                this.stringCols = headers.filter(h => typeof sample[h] === 'string');
+
+                // Detección heurística de columnas clave
+                const findCol = (keywords) => headers.find(h => keywords.some(k => h.toLowerCase().includes(k)));
+                this.nameCol = findCol(['nombre', 'name', 'jugador', 'player']) || this.stringCols[0];
+                this.teamCol = findCol(['equipo', 'team', 'club', 'squad']) || this.stringCols[1];
+                this.posCol = findCol(['pos', 'position']) || this.stringCols[2];
+
+                // Setup initial metrics for views
+                if(this.numericCols.length > 3) {
+                    this.compareMetrics = this.numericCols.slice(0,5);
+                    this.scatter.x = this.numericCols[0];
+                    this.scatter.y = this.numericCols[1];
+                    this.scatter.size = this.numericCols[2];
+                }
+            },
+            getImageUrl(player) {
+                const imgCol = Object.keys(player).find(k => ['url', 'img', 'foto', 'image'].some(kw => k.toLowerCase().includes(kw)));
+                return imgCol ? player[imgCol] : null;
+            },
+            getPlayerStat(player, keyword) {
+                const col = Object.keys(player).find(k => k.toLowerCase().includes(keyword));
+                return col ? player[col] : '-';
+            },
+            openProfile(player) {
+                this.selectedPlayer = player;
+                this.currentView = 'profile';
+            },
+
+            // --- AGENDA ---
+            isShortlisted(player) { return this.shortlist.some(p => p[this.nameCol] === player[this.nameCol]); },
+            toggleShortlist(player) {
+                const idx = this.shortlist.findIndex(p => p[this.nameCol] === player[this.nameCol]);
+                if(idx >= 0) this.shortlist.splice(idx, 1);
+                else this.shortlist.push(player);
+            },
+            exportAgenda() {
+                const ws = XLSX.utils.json_to_sheet(this.shortlist);
+                const wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, ws, "Agenda");
+                XLSX.writeFile(wb, "RCL_Agenda.xlsx");
+            },
+
+            // --- COMPARADOR ---
+            addCompare(player) {
+                if(this.compareList.length >= 3) return alert("Máximo 3 jugadores.");
+                if(!this.compareList.find(p => p[this.nameCol] === player[this.nameCol])) {
+                    this.compareList.push(player);
+                    this.compareSearch = '';
+                    this.renderCompareCharts();
+                }
+            },
+            removeCompare(idx) { this.compareList.splice(idx, 1); this.renderCompareCharts(); },
+            clearCompare() { this.compareList = []; this.renderCompareCharts(); },
+            addMetricToCompare() {
+                if(this.metricToAdd && !this.compareMetrics.includes(this.metricToAdd) && this.compareMetrics.length < 6) {
+                    this.compareMetrics.push(this.metricToAdd);
+                    this.renderCompareCharts();
+                }
+                this.metricToAdd = '';
+            },
+            removeMetricCompare(idx) { this.compareMetrics.splice(idx,1); this.renderCompareCharts(); },
+            
+            getPercentile(val, metric) {
+                const vals = this.players.map(p => parseFloat(p[metric])||0).sort((a,b)=>a-b);
+                if (!vals.length) return 0;
+                let rank = vals.filter(v => v < val).length;
+                return ((rank / vals.length) * 100).toFixed(1);
+            },
+            renderCompareCharts() {
+                this.$nextTick(() => {
+                    const radarCanvas = document.getElementById('radarChart');
+                    const barCanvas = document.getElementById('barChart');
+                    
+                    if(!radarCanvas || !barCanvas) return;
+                    
+                    if(this.radarInstance) { this.radarInstance.destroy(); this.radarInstance = null; }
+                    if(this.barInstance) { this.barInstance.destroy(); this.barInstance = null; }
+                    
+                    if(!this.compareList.length || !this.compareMetrics.length) return;
+
+                    Chart.defaults.color = '#94a3b8';
+                    
+                    try {
+                        // FIX: Se clonan las arrays para desvincularlas del sistema reactivo (Proxy) de Vue 3. 
+                        // ChartJS modificaba las variables originales rompiendo los radares al eliminar métricas.
+                        const safeLabels = [...this.compareMetrics];
+                        
+                        const radarDatasets = this.compareList.map((p, i) => ({
+                            label: p[this.nameCol],
+                            data: this.compareMetrics.map(m => Number(this.getPercentile(p[m]||0, m))),
+                            borderColor: this.chartColors[i],
+                            backgroundColor: this.chartColors[i] + '40',
+                            borderWidth: 2
+                        }));
+
+                        this.radarInstance = new Chart(radarCanvas, {
+                            type: 'radar',
+                            data: { labels: safeLabels, datasets: radarDatasets },
+                            options: { scales: { r: { min: 0, max: 100, grid: {color: '#334155'}, angleLines: {color: '#334155'}, ticks:{display:false} } }, maintainAspectRatio: false }
+                        });
+
+                        const barDatasets = this.compareList.map((p, i) => ({
+                            label: p[this.nameCol],
+                            data: this.compareMetrics.map(m => p[m]||0),
+                            backgroundColor: this.chartColors[i]
+                        }));
+
+                        this.barInstance = new Chart(barCanvas, {
+                            type: 'bar',
+                            data: { labels: safeLabels, datasets: barDatasets },
+                            options: { maintainAspectRatio: false, scales: { x: { grid: {color: '#334155'} }, y: { grid: {display:false} } } }
+                        });
+                    } catch(e) {
+                        console.error("Error renderizando los gráficos: ", e);
+                    }
+                });
+            },
+
+            // --- SCATTER ---
+            renderScatter() {
+                if(!document.getElementById('scatterChartCanvas') || !this.scatter.x || !this.scatter.y) return;
+                if(this.scatterInstance) { this.scatterInstance.destroy(); this.scatterInstance = null; }
+
+                let dataPool = this.players;
+                if(this.scatter.pos) dataPool = dataPool.filter(p => p[this.posCol] === this.scatter.pos);
+
+                const dataPts = dataPool.map(p => ({
+                    x: p[this.scatter.x] || 0,
+                    y: p[this.scatter.y] || 0,
+                    r: this.scatter.size ? Math.min(Math.max((p[this.scatter.size]||0) / 10, 4), 15) : 6,
+                    player: p
+                }));
+
+                try {
+                    this.scatterInstance = new Chart(document.getElementById('scatterChartCanvas'), {
+                        type: 'bubble',
+                        data: { datasets: [{ label: 'Jugadores', data: dataPts, backgroundColor: 'rgba(56, 189, 248, 0.6)', borderColor: '#38BDF8' }] },
+                        options: {
+                            maintainAspectRatio: false,
+                            scales: { x: { title:{display:true, text:this.scatter.x}, grid:{color:'#334155'} }, y: { title:{display:true, text:this.scatter.y}, grid:{color:'#334155'} } },
+                            plugins: { tooltip: { callbacks: { label: (ctx) => `${ctx.raw.player[this.nameCol]}: ${this.scatter.x}=${ctx.raw.x}, ${this.scatter.y}=${ctx.raw.y}` } } }
+                        }
+                    });
+                } catch(e) { console.error(e); }
+            },
+
+            // --- SHADOW TEAM ---
+            openShadowSelector(index) {
+                this.activeShadowIndex = index;
+                this.shadowSearch = '';
+                this.showShadowModal = true;
+            },
+            assignShadowPlayer(player) {
+                this.shadowNodes[this.activeShadowIndex].player = player;
+                this.showShadowModal = false;
+            },
+
+            // --- PDF REPORTS ---
+            addToReport(elementId, title) {
+                const el = document.getElementById(elementId);
+                const buttons = el.querySelectorAll('button');
+                buttons.forEach(b => b.style.display = 'none');
+                
+                html2canvas(el, { backgroundColor: '#1E293B', scale: 2 }).then(canvas => {
+                    this.reportItems.push({ title: title, img: canvas.toDataURL('image/jpeg', 0.8) });
+                    buttons.forEach(b => b.style.display = ''); 
+                    alert("Añadido al Creador de Informes");
+                });
+            },
+            generatePDF() {
+                if(!this.reportItems.length) return alert("Añade primero capturas (gráficos/perfiles) usando los botones 'a PDF'.");
+                const element = document.getElementById('pdf-document');
+                const opt = {
+                    margin: 0,
+                    filename: 'Reporte_RCLScout.pdf',
+                    image: { type: 'jpeg', quality: 0.98 },
+                    html2canvas: { scale: 2 },
+                    jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+                };
+                html2pdf().set(opt).from(element).save();
+            },
+
+            // --- IA LAB ---
+            async sendToIA() {
+                if(!this.iaInput.trim() || this.isTyping) return;
+                const query = this.iaInput.trim();
+                
+                this.chatHistory.push({ text: query, isUser: true });
+                this.iaInput = '';
+                this.scrollToBottomChat();
+                this.isTyping = true;
+
+                if (this.iaMode === 'gemini') {
+                    const responseText = await this.callGeminiAPI(query);
+                    this.chatHistory.push({ text: responseText, isUser: false });
+                    this.isTyping = false;
+                    this.scrollToBottomChat();
+                } else {
+                    setTimeout(() => {
+                        let response = this.simulateIALogic(query.toLowerCase());
+                        this.chatHistory.push({ text: response, isUser: false });
+                        this.isTyping = false;
+                        this.scrollToBottomChat();
+                    }, 600);
+                }
+            },
+            
+            async callGeminiAPI(query) {
+                if(!this.geminiApiKey) {
+                    return "⚠️ <b>Error:</b> Por favor, introduce tu API Key de Gemini en el recuadro superior para poder conectar con el servidor.";
+                }
+
+                try {
+                    const contextData = this.players.map(p => {
+    			let obj = {};
+    			// Quitamos el ".slice(0, 10)" para que envíe TODAS las columnas
+    			// y quitamos el límite de 150 jugadores para que lea toda la base de datos
+    			[this.nameCol, this.teamCol, this.posCol, ...this.numericCols].forEach(c => {
+        			// Solo enviamos los datos si existen (para ahorrar espacio en la petición)
+        			if(p[c] !== null && p[c] !== undefined && p[c] !== '') {
+            				obj[c] = p[c];
+        			}
+    			});
+    			return obj;
+                    });
+
+                    const systemPrompt = `Eres un experto ojeador de fútbol (Scout) y analista de datos deportivos avanzado de la agencia RCL.
+                    Aquí tienes una muestra de los datos actuales de los jugadores en la base de datos (formato JSON):
+                    ${JSON.stringify(contextData)}
+                    
+                    Reglas muy importantes:
+                    1. Responde a la siguiente consulta del usuario de forma profesional, analítica, clara y concisa.
+                    2. Basate ÚNICAMENTE en los datos que te he proporcionado arriba. Si te preguntan por algo que no está, dilo.
+                    3. IMPORTANTE: Formatea tu respuesta utilizando ÚNICAMENTE etiquetas HTML (<b>, <br>, <ul>, <li>). No uses Markdown (como ** o *). Haz que sea visualmente atractivo.
+                    
+                    Consulta del usuario: ${query}`;
+
+                    // FIX: Actualizado el endpoint para usar el modelo actual gemini-2.5-flash
+                    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${this.geminiApiKey}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            contents: [{ parts: [{ text: systemPrompt }] }]
+                        })
+                    });
+
+                    const data = await response.json();
+                    
+                    if(data.error) {
+                        return `⚠️ <b>Error de la API:</b> ${data.error.message}`;
+                    }
+                    
+                    if(data.candidates && data.candidates[0]) {
+                        return data.candidates[0].content.parts[0].text;
+                    }
+                    
+                    return "Error inesperado al leer la respuesta de Gemini.";
+
+                } catch (error) {
+                    console.error("Error al conectar con Gemini:", error);
+                    return `⚠️ <b>Error de conexión:</b> No se pudo establecer comunicación con Gemini. Revisa tu conexión o tu API Key.`;
+                }
+            },
+
+            simulateIALogic(query) {
+                if(query.includes('mejor') || query.includes('top')) {
+                    const foundCol = this.numericCols.find(c => query.includes(c.toLowerCase()));
+                    if(foundCol) {
+                        const top = [...this.players].sort((a,b) => (b[foundCol]||0) - (a[foundCol]||0)).slice(0, 3);
+                        return `Los top 3 en <b>${foundCol}</b> son:<br>
+                                1. ${top[0][this.nameCol]} (${top[0][foundCol]})<br>
+                                2. ${top[1][this.nameCol]} (${top[1][foundCol]})<br>
+                                3. ${top[2][this.nameCol]} (${top[2][foundCol]})`;
+                    } else {
+                        return "Por favor especifica la métrica numérica (ej. 'mejor edad', 'mejor goles').";
+                    }
+                }
+                if(query.includes('buscar')) {
+                    const name = query.replace('buscar', '').trim();
+                    const p = this.players.find(pl => String(pl[this.nameCol]).toLowerCase().includes(name));
+                    if(p) return `Encontré a <b>${p[this.nameCol]}</b>. Juega en ${p[this.teamCol]} como ${p[this.posCol]}. Búscalo en la sección Base de Datos para ver su perfil completo.`;
+                    return "No encontré a ningún jugador con ese nombre en tu CSV.";
+                }
+                return "No entendí ese comando. Recuerda que soy el Simulador Básico. Prueba a cambiar a Gemini API o usa 'buscar [nombre]'.";
+            },
+
+            scrollToBottomChat() {
+                setTimeout(() => {
+                    const c = document.getElementById('chat-container');
+                    if(c) c.scrollTop = c.scrollHeight;
+                }, 100);
+            }
+        }
+    }).mount('#app');
+</script>
+</body>
+</html>
